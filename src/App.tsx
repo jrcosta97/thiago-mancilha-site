@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Analytics } from '@vercel/analytics/react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 
@@ -7,6 +8,12 @@ const Landing = lazy(() => import('@/pages/Landing'));
 const LinkBio = lazy(() => import('@/pages/LinkBio'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const AdminDashboard = lazy(() => import('@/pages/AdminDashboard'));
+
+function PublicAnalytics() {
+  const { pathname } = useLocation();
+  if (pathname !== '/' && pathname !== '/linkbio') return null;
+  return <Analytics route={pathname} path={pathname} />;
+}
 
 export default function App() {
   // ⚠️ React 18 Strict Mode: inicializa o cliente Supabase SÓ APÓS o primeiro paint,
@@ -23,6 +30,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <PublicAnalytics />
       <Suspense
         fallback={
           <div className="min-h-screen w-full bg-background flex items-center justify-center">
