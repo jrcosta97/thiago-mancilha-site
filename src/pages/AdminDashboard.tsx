@@ -4,9 +4,12 @@ import { ageFromBirthDate } from '../../supabase/functions/insert-aluno/birth-da
 import PainelAppAccess from '@/components/admin/PainelAppAccess';
 import StudentContact from '@/components/admin/StudentContact';
 import { normalizeStudentEmail, STUDENT_EMAIL_ERROR, STUDENT_EMAIL_MAX_LENGTH } from '../../supabase/functions/insert-aluno/email';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
+import MetricGrid, { type MetricCardData } from '@/components/admin/MetricGrid';
+import { EASE_OUT } from '@/components/motion/primitives';
+import './admin.css';
 import {
-  ArrowLeftRight,
+  LayoutDashboard, Users, Wallet, UserPlus, Clock3, ArrowLeftRight,
   ArrowLeft,
   Search,
   RefreshCcw,
@@ -129,12 +132,6 @@ interface CrmDraft {
   dia_vencimento: string;
   status: AlunoStatus;
   permuta: boolean;
-}
-
-interface MetricCardData {
-  label: string;
-  value: string;
-  helper: string;
 }
 
 interface AgendaFormState {
@@ -339,8 +336,13 @@ const getQuickActionType = (aluno: AlunosRow): 'welcome' | 'charge' =>
   isLeadStatus(aluno.status) || aluno.permuta ? 'welcome' : 'charge';
 
 export default function AdminDashboard() {
+  return <MotionConfig reducedMotion="user"><DashboardContent /></MotionConfig>;
+}
+
+function DashboardContent() {
   useBrandTheme('admin');
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const [state, setState] = useState<DashboardState>({
     rows: [],
     agendamentos: [],
@@ -507,22 +509,22 @@ export default function AdminDashboard() {
       {
         label: 'Leads em aberto',
         value: leads.toLocaleString('pt-BR'),
-        helper: 'Somando novos leads e negociações em andamento.',
+        helper: 'Novos e em negociação', icon: UserPlus,
       },
       {
         label: 'Alunos ativos',
         value: ativos.length.toLocaleString('pt-BR'),
-        helper: `${inativosPerdidos.toLocaleString('pt-BR')} registro(s) entre inativos e perdidos.`,
+        helper: `${inativosPerdidos.toLocaleString('pt-BR')} inativos ou perdidos`, icon: Users, tone: 'violet',
       },
       {
         label: 'Mensalidades previstas',
         value: formatCurrencyBR(faturamento),
-        helper: 'Previsão pela mensalidade dos alunos ativos; não representa valor recebido.',
+        helper: 'Previsão dos planos ativos', icon: Wallet, tone: 'green',
       },
       {
         label: 'Atrasados / vencidos',
         value: atrasados.toLocaleString('pt-BR'),
-        helper: 'Apenas alunos ativos com pagamento atrasado no mês atual.',
+        helper: 'Alunos ativos em atraso no mês', icon: Clock3, tone: 'amber',
       },
     ];
   }, [state.rows, state.faturas]);
@@ -751,16 +753,17 @@ export default function AdminDashboard() {
   };
 
   return (
-    <section className="min-h-screen w-full bg-brand-bg relative overflow-hidden">
+    <section className="admin-shell min-h-screen w-full bg-brand-bg relative overflow-clip">
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
         <div className="absolute inset-0 bg-grid opacity-40 [mask-image:linear-gradient(to_bottom,black,transparent_70%)]" />
-        <div className="absolute -right-10 top-0 h-full w-24 bg-brand-blue/80 -skew-x-[18deg] origin-top hidden xl:block" />
+        <div className="admin-stripes" />
         <div className="absolute -left-24 top-0 w-[220px] h-[90px] bg-white/[0.04] -skew-x-[32deg] hidden lg:block" />
       </div>
 
-      <div className="relative max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
-          <div className="flex flex-wrap items-start gap-3">
+      <div className="relative max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-7">
+        <div className="admin-toolbar admin-enter flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-5 border-b border-white/10 pb-4 sm:mb-7 sm:pb-6">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+            <LogoMark className="h-6 w-auto sm:h-9 sm:mr-3" />
             <Link
               to="/"
               className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-lime-400 transition-colors rounded-sm px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-lime-400 ring-offset-background"
@@ -770,7 +773,7 @@ export default function AdminDashboard() {
             </Link>
             <PainelAppAccess />
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="admin-actions flex flex-wrap items-center gap-2">
             <Button
               onClick={() => setIsCreateOpen(true)}
               className="inline-flex min-h-11 items-center gap-2 bg-brand-blue text-white hover:bg-brand-blue-hover border border-brand-blue"
@@ -790,15 +793,15 @@ export default function AdminDashboard() {
               <RefreshCcw className={cn('w-4 h-4', state.loading && 'animate-spin')} />
               Atualizar
             </Button>
-            <Button
+            {mainTab === 'CRM' && <Button
               variant="outline"
               onClick={exportCurrentToCSV}
-              disabled={mainTab !== 'CRM' || currentRows.length === 0}
+              disabled={currentRows.length === 0}
               className="inline-flex items-center gap-2 border-white/20 hover:border-lime-400 hover:text-lime-400 transition-all duration-300 focus-visible:ring-offset-2 focus-visible:ring-lime-400 ring-offset-background"
             >
               <Download className="w-4 h-4" />
               Exportar CSV
-            </Button>
+            </Button>}
             <Button
               variant="outline"
               onClick={handleLogout}
@@ -811,56 +814,47 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
-        <nav aria-label="Áreas do painel" className="mb-5 flex flex-wrap content-start gap-2 lg:mb-0 lg:flex-col lg:sticky lg:top-8 lg:self-start lg:min-h-[calc(100vh-9rem)]">
+        <div className="lg:grid lg:grid-cols-[184px_minmax(0,1fr)] lg:gap-8">
+        <nav aria-label="Áreas do painel" className="admin-nav mb-5 grid grid-cols-4 gap-1 sm:gap-2 lg:sticky lg:top-8 lg:mb-0 lg:grid-cols-1 lg:self-start">
           {([
-            { key: 'DIA', label: 'Visão geral' },
-            { key: 'CRM', label: 'Alunos e leads' },
-            { key: 'FINANCEIRO', label: 'Financeiro' },
-            { key: 'AGENDA', label: 'Agenda' },
-          ] as const).map((tab) => {
-            const active = mainTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => openSection(tab.key)}
-                className={cn(
-                  'inline-flex min-h-11 items-center gap-2 border px-3 py-2 text-sm font-medium transition-colors',
-                  active
-                    ? 'border-brand-blue bg-brand-blue text-white'
-                    : 'border-white/20 bg-transparent text-brand-ink hover:border-brand-blue-text'
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-          <div className="hidden lg:block mt-auto pt-16">
-            <LogoMark className="h-12 w-auto" />
-            <p className="mt-3 text-[0.8rem] font-bold tracking-[0.28em] uppercase text-brand-ink leading-snug">Thiago<br />Mancilha<br />Reis</p>
-            <p className="mt-3 inline-flex items-center gap-2 text-[0.68rem] tracking-[0.24em] uppercase text-brand-muted"><Slashes className="text-xs" />Personal trainer</p>
-          </div>
+            { key: 'DIA', label: 'Visão geral', icon: LayoutDashboard },
+            { key: 'CRM', label: 'Alunos e leads', icon: Users },
+            { key: 'FINANCEIRO', label: 'Financeiro', icon: Wallet },
+            { key: 'AGENDA', label: 'Agenda', icon: CalendarDays },
+          ] as const).map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={mainTab === key ? 'page' : undefined}
+              onClick={() => openSection(key)}
+              className="relative isolate flex min-h-12 flex-col items-center justify-center gap-1 py-2 text-[0.75rem] leading-tight sm:flex-row sm:gap-3 sm:text-base lg:justify-start lg:px-4"
+            >
+              {mainTab === key && <motion.span layoutId={reduceMotion ? undefined : 'active-admin-tab'}
+                aria-hidden="true" className="absolute inset-0 -z-10 rounded bg-brand-blue"
+                transition={{ duration: 0.28, ease: EASE_OUT }} />}
+              <Icon aria-hidden="true" size={18} />
+              {label}
+            </button>
+          ))}
         </nav>
 
-        <div className="min-w-0">
+        <div key={mainTab} className="admin-enter min-w-0">
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-5">
           <div>
-            <h1 className={mainTab === 'DIA' ? 'text-3xl font-bold tracking-tight text-brand-ink sm:text-4xl' : 'title-display flex items-center gap-4 text-4xl text-brand-ink sm:text-5xl'}>
+            <h1 className="title-display flex items-center gap-4 text-4xl text-brand-ink sm:text-5xl">
               {mainTab === 'DIA' ? 'Visão geral' : mainTab === 'CRM' ? 'Alunos e leads' : mainTab === 'FINANCEIRO' ? 'Financeiro' : 'Agenda'}
-              {mainTab !== 'DIA' && <Slashes className="text-3xl" />}
+              <Slashes className="admin-slashes text-3xl" />
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {mainTab === 'DIA' ? <>Olá, Thiago! <span className="capitalize">{new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(today + 'T12:00:00Z'))}</span></> : mainTab === 'CRM'
-                ? `Leads do site e alunos antigos centralizados em um só painel — ${total.toLocaleString('pt-BR')} registro(s) nesta visualização`
+              {mainTab === 'DIA' ? <>Olá, Thiago! <span className="mx-1 hidden sm:inline" aria-hidden="true">·</span> <span className="block sm:inline">{new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(today + 'T12:00:00Z'))}</span></> : mainTab === 'CRM'
+                ? `${total.toLocaleString('pt-BR')} ${total === 1 ? 'cadastro nesta visualização' : 'cadastros nesta visualização'}`
                 : mainTab === 'FINANCEIRO'
                   ? 'Acompanhe as mensalidades e registre os pagamentos dos alunos ativos.'
                   : 'Aulas e cobranças no mesmo lugar: horários fixos, presença e quem precisa pagar.'}
             </p>
           </div>
-          {mainTab !== 'DIA' && <div className={cn('w-full', mainTab === 'CRM' ? 'sm:max-w-md' : 'sm:max-w-lg')}>
+          {mainTab !== 'DIA' && <div className="w-full sm:max-w-[45%]">
             <label htmlFor="q" className="block text-[11px] uppercase tracking-widest font-bold text-slate-400 mb-1.5">
               {mainTab === 'AGENDA' ? 'Buscar aluno na agenda' : 'Buscar aluno'}
             </label>
@@ -882,20 +876,7 @@ export default function AdminDashboard() {
         </div>
 
         {!state.initialLoad && mainTab === 'CRM' && (
-          <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            {metricCards.map((card) => (
-              <div
-                key={card.label}
-                className="relative overflow-hidden chamfer-sm border border-white/15 bg-brand-surface p-5"
-              >
-                <span aria-hidden="true" className="absolute -right-4 top-0 h-full w-10 bg-white/[0.05] -skew-x-[24deg]" />
-                <span aria-hidden="true" className="absolute right-8 top-0 h-full w-3 bg-brand-blue/50 -skew-x-[24deg]" />
-                <p className="relative text-[0.95rem] uppercase text-brand-ink">{card.label}</p>
-                <p className="relative mt-2 title-display text-4xl sm:text-[2.6rem] text-brand-ink">{card.value}</p>
-                <p className="relative mt-2 text-sm text-brand-muted leading-snug">{card.helper}</p>
-              </div>
-            ))}
-          </div>
+          <div className="mb-5"><MetricGrid cards={metricCards} /></div>
         )}
         {!supabaseOk && (
           <div className="rounded-sm border border-amber-500/30 bg-amber-500/10 p-5 flex gap-4 items-start mb-6">
@@ -949,6 +930,7 @@ export default function AdminDashboard() {
                 <button
                   key={tab.key}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setFilterTab(tab.key);
                     setState((s) => ({ ...s, page: 1 }));
@@ -1015,7 +997,7 @@ export default function AdminDashboard() {
                 <p className="text-sm text-muted-foreground">Abra a ficha para consultar dados e ações.</p>
               </div>
             </div>
-            <div className="overflow-hidden rounded-sm border border-white/10 bg-brand-surface">
+            <div key={filterTab + state.page} className="admin-enter admin-list overflow-hidden rounded-sm border border-white/10 bg-brand-surface">
               {currentRows.map((aluno) => {
                 const quickAction = getQuickActionType(aluno);
                 const finStatus = getFinancialStatus(aluno, state.faturas);
@@ -1145,56 +1127,52 @@ export default function AdminDashboard() {
         </DialogContent>
       </Dialog>
 
-      <AnimatePresence>
-        <Dialog open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
-          <DialogContent
-            showCloseButton={false}
-            className="sm:max-w-3xl max-h-[92vh] overflow-hidden p-0 gap-0 border border-white/10 bg-slate-900/95"
-          >
-            <div className="sr-only">
-              <DialogTitle>Ficha completa do aluno</DialogTitle>
-              <DialogDescription>
-                CRM completo do aluno, com dados de cadastro, status, mensalidade e atalhos de cobrança.
-              </DialogDescription>
-            </div>
-            {selected && (
-              <DetailModal
-                aluno={selected}
-                agendamentos={state.agendamentos}
-                faturas={state.faturas}
-                initialConversionMode={openConversionForId === selected.id}
-                onMarkPaid={markAsPaid}
-                onClose={() => {
-                  setSelected(null);
-                  setOpenConversionForId(null);
-                }}
-                onUpdated={(row) => { syncUpdatedRow(row); void loadDashboardData({ silent: true }); }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
-      </AnimatePresence>
-
-      <AnimatePresence>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogContent showCloseButton={false} className="sm:max-w-xl max-h-[92vh] overflow-y-auto p-0 gap-0 border border-white/10 bg-slate-900/95">
-            <div className="sr-only">
-              <DialogTitle>Cadastrar aluno manualmente</DialogTitle>
-              <DialogDescription>
-                Cadastro de alunos antigos diretamente no CRM do painel administrativo.
-              </DialogDescription>
-            </div>
-            <ManualCreateModal
-              onClose={() => setIsCreateOpen(false)}
-              onCreated={(row) => {
-                prependCreatedRow(row);
-                setIsCreateOpen(false);
-                void loadDashboardData({ silent: true });
+      <Dialog open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-3xl max-h-[92vh] overflow-hidden p-0 gap-0 border border-white/10 bg-slate-900/95"
+        >
+          <div className="sr-only">
+            <DialogTitle>Ficha completa do aluno</DialogTitle>
+            <DialogDescription>
+              CRM completo do aluno, com dados de cadastro, status, mensalidade e atalhos de cobrança.
+            </DialogDescription>
+          </div>
+          {selected && (
+            <DetailModal
+              aluno={selected}
+              agendamentos={state.agendamentos}
+              faturas={state.faturas}
+              initialConversionMode={openConversionForId === selected.id}
+              onMarkPaid={markAsPaid}
+              onClose={() => {
+                setSelected(null);
+                setOpenConversionForId(null);
               }}
+              onUpdated={(row) => { syncUpdatedRow(row); void loadDashboardData({ silent: true }); }}
             />
-          </DialogContent>
-        </Dialog>
-      </AnimatePresence>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent showCloseButton={false} className="sm:max-w-xl max-h-[92vh] overflow-y-auto p-0 gap-0 border border-white/10 bg-slate-900/95">
+          <div className="sr-only">
+            <DialogTitle>Cadastrar aluno manualmente</DialogTitle>
+            <DialogDescription>
+              Cadastro de alunos antigos diretamente no CRM do painel administrativo.
+            </DialogDescription>
+          </div>
+          <ManualCreateModal
+            onClose={() => setIsCreateOpen(false)}
+            onCreated={(row) => {
+              prependCreatedRow(row);
+              setIsCreateOpen(false);
+              void loadDashboardData({ silent: true });
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={horarioModal.open} onOpenChange={(open) => !open && setHorarioModal({ open: false, horario: null })}>
         <DialogContent showCloseButton={false} className="sm:max-w-2xl max-h-[92vh] overflow-y-auto p-0 gap-0 border border-white/10 bg-brand-surface">
@@ -1217,34 +1195,32 @@ export default function AdminDashboard() {
         </DialogContent>
       </Dialog>
 
-      <AnimatePresence>
-        <Dialog
-          open={isAgendaOpen}
-          onOpenChange={(open) => {
-            setIsAgendaOpen(open);
-            if (!open) setSelectedAgendamento(null);
-          }}
-        >
-          <DialogContent showCloseButton={false} className="sm:max-w-2xl max-h-[92vh] overflow-y-auto p-0 gap-0 border border-white/10 bg-slate-900/95">
-            <div className="sr-only">
-              <DialogTitle>{selectedAgendamento ? 'Editar aula' : 'Agendar aula'}</DialogTitle>
-              <DialogDescription>
-                Vincule um aluno a um horário e atualize o status da aula.
-              </DialogDescription>
-            </div>
-            <AgendaModal
-              agendamento={selectedAgendamento}
-              alunos={state.rows}
-              initialDate={agendaPrefillDate}
-              onClose={() => {
-                setIsAgendaOpen(false);
-                setSelectedAgendamento(null);
-              }}
-              onSaved={handleAgendaSave}
-            />
-          </DialogContent>
-        </Dialog>
-      </AnimatePresence>
+      <Dialog
+        open={isAgendaOpen}
+        onOpenChange={(open) => {
+          setIsAgendaOpen(open);
+          if (!open) setSelectedAgendamento(null);
+        }}
+      >
+        <DialogContent showCloseButton={false} className="sm:max-w-2xl max-h-[92vh] overflow-y-auto p-0 gap-0 border border-white/10 bg-slate-900/95">
+          <div className="sr-only">
+            <DialogTitle>{selectedAgendamento ? 'Editar aula' : 'Agendar aula'}</DialogTitle>
+            <DialogDescription>
+              Vincule um aluno a um horário e atualize o status da aula.
+            </DialogDescription>
+          </div>
+          <AgendaModal
+            agendamento={selectedAgendamento}
+            alunos={state.rows}
+            initialDate={agendaPrefillDate}
+            onClose={() => {
+              setIsAgendaOpen(false);
+              setSelectedAgendamento(null);
+            }}
+            onSaved={handleAgendaSave}
+          />
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -1364,11 +1340,7 @@ function ManualCreateModal({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
+    <div
       className="p-5 sm:p-6"
     >
       <div className="flex items-start justify-between gap-3 mb-5">
@@ -1496,7 +1468,7 @@ function ManualCreateModal({
           </Button>
         </div>
       </form>
-    </motion.div>
+    </div>
   );
 }
 
@@ -1673,12 +1645,8 @@ function DetailModal({
   };
 
   return (
-    <motion.div
+    <div
       key={aluno.id}
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 10 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
       className="max-h-[92vh] overflow-y-auto"
     >
       <div className="sticky top-0 z-10 bg-slate-900/98 border-b border-white/10 px-5 sm:px-6 py-4 flex items-start justify-between gap-3">
@@ -2073,7 +2041,7 @@ function DetailModal({
           </Button>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -2168,11 +2136,7 @@ function AgendaModal({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
+    <div
       className="p-5 sm:p-6"
     >
       <div className="flex items-start justify-between gap-3 mb-5">
@@ -2271,7 +2235,7 @@ function AgendaModal({
           </Button>
         </div>
       </form>
-    </motion.div>
+    </div>
   );
 }
 
@@ -2316,6 +2280,7 @@ function Section({
   onToggle?: () => void;
   children: React.ReactNode;
 }) {
+  const reduceMotion = useReducedMotion();
   const [inner, setInner] = useState(Boolean(defaultOpen));
   const isOpen = typeof open === 'boolean' ? open : inner;
   const toggle = () => {
@@ -2340,7 +2305,7 @@ function Section({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE_OUT }}
             className="overflow-hidden"
           >
             <div className="px-4 pb-4">{children}</div>

@@ -1,0 +1,139 @@
+@import '@fontsource/barlow-condensed/latin-700.css';
+@import '@fontsource/barlow-condensed/latin-900-italic.css';
+
+.admin-stripes {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: 14vw;
+  height: 75vh;
+  background: linear-gradient(108deg, transparent 45%, #1446ff16 45% 49%, transparent 49% 53%, #1446ff36 53% 59%, transparent 59% 62%, #1446ff70 62% 78%, transparent 78%);
+  mask-image: linear-gradient(black, transparent);
+}
+
+.admin-actions button { min-height: 44px; border-radius: 4px; }
+.admin-nav button { color: #b9c3d7; border-radius: 4px; }
+.admin-nav button > span { pointer-events: none; }
+.admin-nav button[aria-current] { color: white; }
+.admin-nav button:not([aria-current]):hover { background: #161c2a; color: white; }
+
+.admin-metric {
+  --accent-color: #83a5ff;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.admin-metric[data-tone="violet"] { --accent-color: #b2a1ff; }
+.admin-metric[data-tone="amber"] { --accent-color: #ffc068; }
+.admin-metric[data-tone="green"] { --accent-color: #63e3b2; }
+.admin-metric svg { color: var(--accent-color); }
+.admin-metric::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: 48px;
+  background: linear-gradient(108deg, transparent 40%, currentColor 40% 46%, transparent 46% 53%, currentColor 53% 67%, transparent 67%);
+  color: var(--accent-color);
+  mask-image: linear-gradient(transparent, black);
+  opacity: .17;
+}
+@supports (grid-template-rows: subgrid) {
+  .admin-metric {
+    display: grid;
+    align-content: start;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+.admin-value { line-height: 1.1; overflow-wrap: anywhere; }
+@container (max-width: 175px) {
+  .admin-metric dt { min-height: 2.5em; }
+}
+.admin-shell a[target="_blank"] {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.admin-list :is(button, a) { min-height: 44px; }
+.admin-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 20px 0 6px;
+  border-top: 1px solid #ffffff16;
+  font-size: .9375rem;
+  line-height: 1.45;
+  color: #aeb6c6;
+}
+.admin-empty svg { color: #839bd6; flex-shrink: 0; }
+.admin-list > div:hover, .admin-list li:hover { background-color: #ffffff05; }
+.admin-shell :is(button, a):focus-visible { outline: 2px solid #93b0ff; outline-offset: 2px; }
+html.brand-admin [data-slot="dialog-overlay"] { background: #040712b8; }
+
+@media (max-width: 639px) {
+  .admin-stripes { display: none; }
+  html.brand-admin [data-slot="dialog-content"] { max-width: calc(100vw - 2rem); }
+  .admin-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-actions button { padding-inline: 4px; }
+  .admin-actions button:first-child:nth-last-child(3) { grid-column: span 2; }
+}
+@media (max-width: 374px) {
+  .admin-nav button { font-size: .675rem; justify-content: flex-start; }
+  .admin-toolbar > div:first-child { gap: 6px; }
+  .admin-toolbar > div:first-child > svg { height: 16px; }
+  .admin-toolbar a, .admin-toolbar > div:first-child button { padding-inline: 0; font-size: .75rem; }
+}
+
+@keyframes admin-in {
+  from { opacity: 0; transform: translateY(9px); }
+}
+@keyframes admin-accent {
+  from { opacity: 0; transform: translateX(-14px) skewX(-12deg); }
+}
+@keyframes admin-fade { from { opacity: 0; } }
+@keyframes admin-dialog {
+  from { opacity: 0; translate: 0 12px; scale: .985; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-enter { animation: admin-in .32s cubic-bezier(.22,1,.36,1) backwards; }
+  .admin-panel { animation-delay: .11s; }
+  .admin-panel + .admin-panel { animation-delay: .16s; }
+  .admin-list > div:nth-child(-n+5), .admin-list li:nth-child(-n+5), .admin-panel li:nth-child(-n+5) {
+    animation: admin-in .26s ease-out backwards;
+  }
+  :is(.admin-list, .admin-panel) :is(li, div):nth-child(2) { animation-delay: .04s; }
+  :is(.admin-list, .admin-panel) :is(li, div):nth-child(3) { animation-delay: .08s; }
+  :is(.admin-list, .admin-panel) :is(li, div):nth-child(4) { animation-delay: .12s; }
+  :is(.admin-list, .admin-panel) :is(li, div):nth-child(5) { animation-delay: .16s; }
+  .admin-slashes { animation: admin-accent .38s .08s ease-out backwards; }
+  .admin-value, .admin-shell :is([role="status"],[role="alert"]) {
+    animation: admin-in .24s ease-out backwards;
+  }
+  .admin-progress { transition: transform .38s ease-out; }
+  .admin-metric::after, .admin-shortcut svg { transition: transform .24s ease-out, opacity .24s; }
+  .admin-metric:hover::after { transform: translateX(-4px); opacity: .34; }
+  .admin-shortcut:hover svg { transform: translateX(3px); }
+  html.brand-admin :is(button,a), .admin-list > div, .admin-list li {
+    transition: background-color .18s, border-color .18s, color .18s, opacity .18s, scale .15s, translate .18s;
+  }
+  html.brand-admin :is(button:enabled,a):active { scale: .97; }
+  .admin-actions button:enabled:hover { translate: 0 -2px; }
+  html.brand-admin [data-slot="dialog-overlay"] { animation: admin-fade .18s ease-out; }
+  html.brand-admin [data-slot="dialog-content"] { animation: admin-dialog .23s cubic-bezier(.22,1,.36,1); }
+  html.brand-admin :is([data-slot="dialog-content"],[data-slot="dialog-overlay"])[data-closed] {
+    animation: admin-fade .12s ease-in reverse;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.brand-admin *, html.brand-admin *::before, html.brand-admin *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
