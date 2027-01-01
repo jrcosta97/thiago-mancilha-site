@@ -17,6 +17,7 @@ import {
   type CobrancaStatus,
 } from '@/lib/agenda-unificada';
 import { cn } from '@/lib/utils';
+import { formatAgendaDateTime } from '@/lib/agenda-dates';
 import { Slashes } from '@/components/brand/SectionLabel';
 
 type View = 'MES' | 'SEMANA' | 'DIA' | 'LISTA';
@@ -150,7 +151,7 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
     const m = Number(today.slice(5, 7));
     const all = buildCobrancas({ alunos, faturas, year: y, month: m, today });
     return {
-      recebido: all.filter((c) => c.status === 'PAGO').reduce((t, c) => t + c.valor, 0),
+      recebido: faturas.filter((f) => f.status === 'PAID' && f.data_pagamento && formatAgendaDateTime(f.data_pagamento).date.slice(0, 7) === today.slice(0, 7)).reduce((t, f) => t + Number(f.valor), 0),
       previsto: all.reduce((t, c) => t + c.valor, 0),
       mes: MESES[m - 1].toLowerCase(),
     };
@@ -161,6 +162,8 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
     setBusyKey(o.key);
     try {
       await props.onMarcar(o, status);
+    } catch {
+      // A ação compartilhada já exibe a falha e atualiza a agenda.
     } finally {
       setBusyKey(null);
     }
@@ -469,7 +472,7 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
                       )}
                       {c.podeDarBaixa && (
                         <button type="button" onClick={() => props.onBaixa(c.alunoId)} disabled={props.paymentSavingId === c.alunoId} className="min-h-9 border border-white/25 px-2.5 text-sm disabled:opacity-50">
-                          {props.paymentSavingId === c.alunoId ? 'Salvando…' : 'Pago'}
+                          Ver financeiro
                         </button>
                       )}
                     </span>
@@ -480,7 +483,7 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
             </ul>
             <p className="mt-3 flex justify-between gap-3 border-t border-white/10 pt-3 text-sm text-brand-muted">
               <span>Recebido em {recebidoMes.mes}</span>
-              <strong className="text-brand-ink">{brl(recebidoMes.recebido)} de {brl(recebidoMes.previsto)}</strong>
+              <strong className="text-brand-ink">{brl(recebidoMes.recebido)}</strong>
             </p>
           </div>
 

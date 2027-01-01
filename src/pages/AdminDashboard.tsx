@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ageFromBirthDate } from '../../supabase/functions/insert-aluno/birth-date';
 import PainelAppAccess from '@/components/admin/PainelAppAccess';
@@ -49,6 +49,9 @@ import {
 import { cn } from '@/lib/utils';
 import { useBrandTheme } from '@/lib/useBrandTheme';
 import AgendaUnificada from '@/components/admin/AgendaUnificada';
+import VisaoGeral from '@/components/admin/VisaoGeral';
+import { Financeiro, PaymentConfirmation } from '@/components/admin/Financeiro';
+import { type FinanceFilter, type FinanceItem } from '@/lib/finance-ledger';
 import HorarioFixoModal from '@/components/admin/HorarioFixoModal';
 import { registroDaOcorrencia, type AulaOcorrencia, type AulaStatus } from '@/lib/agenda-unificada';
 import { LogoMark } from '@/components/brand/Logo';
@@ -60,9 +63,8 @@ import { buildSheetCSV, buildWhatsAppLink, downloadCSV, formatWhatsApp } from '@
 
 const PAGE_SIZE = 10;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
-const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
 
-type MainAdminTab = 'CRM' | 'FINANCEIRO' | 'AGENDA';
+type MainAdminTab = 'DIA' | 'CRM' | 'FINANCEIRO' | 'AGENDA';
 
 const STATUS_COLOR: Record<AlunoStatus, string> = {
   NOVO_LEAD: 'bg-sky-400/15 text-sky-300 border-sky-400/40',
@@ -278,11 +280,6 @@ const getNowSaoPaulo = (): { year: number; month: number; day: number; isoDate: 
   return { year, month, day, isoDate };
 };
 
-const getCurrentMonthReference = (): string => {
-  const now = getNowSaoPaulo();
-  return getMonthReference(now.year, now.month);
-};
-
 const formatMonthReference = (value: string | null | undefined): string => value || '—';
 
 const monthReferenceToSortable = (value: string | null): number => {
@@ -291,27 +288,18 @@ const monthReferenceToSortable = (value: string | null): number => {
   return Number(match[2]) * 100 + Number(match[1]);
 };
 
-const getWeekStart = (date: Date): Date => {
-  const result = new Date(`${toISODateLocal(date)}T12:00:00Z`);
-  const day = result.getUTCDay();
-  result.setUTCDate(result.getUTCDate() - day);
-  return result;
-};
-
-const addDays = (date: Date, days: number): Date => {
-  const result = new Date(`${toISODateLocal(date)}T12:00:00Z`);
-  result.setUTCDate(result.getUTCDate() + days);
-  return result;
-};
-
 const toISODateLocal = (date: Date): string => {
   return formatAgendaDateTime(date.toISOString()).date;
 };
 
 const toAgendaDateTime = (date: string, hour: string): string => toAgendaInstant(date, hour);
 
-const getFinancialStatus = (aluno: AlunosRow): FinancialStatus => {
-  return getStudentFinancialStatus(aluno, getNowSaoPaulo());
+const getFinancialStatus = (aluno: AlunosRow, faturas: FaturasRow[] = []): FinancialStatus => {
+  const now = getNowSaoPaulo();
+  const fatura = faturas.find((item) => item.aluno_id === aluno.id && item.mes_referencia === getMonthReference(now.year, now.month));
+  if (!fatura) return getStudentFinancialStatus(aluno, now);
+  const status = getStudentFinancialStatus({ ...aluno, ultimo_pagamento_data: null }, now);
+  return fatura.status === 'PAID' && (status === 'ATRASADO' || status === 'PENDENTE') ? 'PAGO' : status;
 };
 
 const formatAgeLabel = (idade: number | null | undefined): string =>
@@ -371,19 +359,28 @@ export default function AdminDashboard() {
   const [isCreateOpen, setIsCreateOpen] = useState(() => new URLSearchParams(window.location.search).get('abrir') === 'cadastro');
   const [openConversionForId, setOpenConversionForId] = useState<string | null>(null);
   const [mainTab, setMainTab] = useState<MainAdminTab>(() =>
-    new URLSearchParams(window.location.search).get('abrir') === 'agenda' ? 'AGENDA' : 'CRM');
+    new URLSearchParams(window.location.search).get('abrir') === 'agenda' ? 'AGENDA' : 'DIA');
   const [agendaSelectedDate, setAgendaSelectedDate] = useState<string>(() => toISODateLocal(new Date()));
   const [isAgendaOpen, setIsAgendaOpen] = useState(false);
   const [selectedAgendamento, setSelectedAgendamento] = useState<AgendamentosRow | null>(null);
   const [agendaPrefillDate, setAgendaPrefillDate] = useState<string>(() => toISODateLocal(new Date()));
-  const [financialActionError, setFinancialActionError] = useState<string | null>(null);
+  const [financeFilter, setFinanceFilter] = useState<FinanceFilter>('receber');
+  const [paymentTarget, setPaymentTarget] = useState<FinanceItem | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentSavingId, setPaymentSavingId] = useState<string | null>(null);
   const [horarioModal, setHorarioModal] = useState<{ open: boolean; horario: HorariosFixosRow | null }>({ open: false, horario: null });
   const [agendaActionError, setAgendaActionError] = useState<string | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const loadGeneration = useRef(0);
+  const dataRevision = useRef(0);
+  const paymentInFlight = useRef(false);
+  const attendanceInFlight = useRef(new Set<string>());
+  const today = getNowSaoPaulo().isoDate;
 
   const supabaseOk = useMemo(() => isSupabaseConfigured(), []);
 
   const loadDashboardData = useCallback(async (opts?: { silent?: boolean }) => {
+    const generation = ++loadGeneration.current;
     const silent = opts?.silent === true;
     const sb = getSupabase();
     if (!sb) {
@@ -397,36 +394,45 @@ export default function AdminDashboard() {
     }
 
     if (!silent) {
-      setState((s) => ({ ...s, loading: true, error: null }));
+      setState((s) => ({ ...s, loading: true }));
     }
 
     try {
-      const [alunosRes, agendamentosRes, faturasRes, horariosRes] = await Promise.all([
-        sb.from('alunos').select('*').order('created_at', { ascending: false }),
-        sb.from('agendamentos').select('*').order('data_hora', { ascending: true }),
-        sb.from('faturas').select('*').order('created_at', { ascending: false }),
-        sb.from('horarios_fixos').select('*').order('hora', { ascending: true }),
-      ]);
-      if (horariosRes.error) {
-        console.warn('[CRM] Horários fixos indisponíveis:', horariosRes.error.message);
+      const sync = await sb.rpc('sync_monthly_invoices' as never);
+      if (sync.error) throw sync.error;
+      while (generation === loadGeneration.current) {
+        const revision = dataRevision.current;
+        const [alunosRes, agendamentosRes, faturasRes, horariosRes] = await Promise.all([
+          sb.from('alunos').select('*').order('created_at', { ascending: false }),
+          sb.from('agendamentos').select('*').order('data_hora', { ascending: true }),
+          sb.from('faturas').select('*').order('created_at', { ascending: false }),
+          sb.from('horarios_fixos').select('*').order('hora', { ascending: true }),
+        ]);
+        if (generation !== loadGeneration.current) return;
+        if (revision !== dataRevision.current) continue;
+        if (horariosRes.error) {
+          console.warn('[CRM] Horários fixos indisponíveis:', horariosRes.error.message);
+        }
+
+        if (alunosRes.error) throw alunosRes.error;
+        if (agendamentosRes.error) throw agendamentosRes.error;
+        if (faturasRes.error) throw faturasRes.error;
+
+        setState((s) => ({
+          ...s,
+          rows: (alunosRes.data ?? []) as AlunosRow[],
+          agendamentos: (agendamentosRes.data ?? []) as AgendamentosRow[],
+          faturas: (faturasRes.data ?? []) as FaturasRow[],
+          horarios: horariosRes.error ? [] : ((horariosRes.data ?? []) as HorariosFixosRow[]),
+          horariosIndisponiveis: !!horariosRes.error,
+          loading: false,
+          initialLoad: false,
+          error: null,
+        }));
+        return;
       }
-
-      if (alunosRes.error) throw alunosRes.error;
-      if (agendamentosRes.error) throw agendamentosRes.error;
-      if (faturasRes.error) throw faturasRes.error;
-
-      setState((s) => ({
-        ...s,
-        rows: (alunosRes.data ?? []) as AlunosRow[],
-        agendamentos: (agendamentosRes.data ?? []) as AgendamentosRow[],
-        faturas: (faturasRes.data ?? []) as FaturasRow[],
-        horarios: horariosRes.error ? [] : ((horariosRes.data ?? []) as HorariosFixosRow[]),
-        horariosIndisponiveis: !!horariosRes.error,
-        loading: false,
-        initialLoad: false,
-        error: null,
-      }));
     } catch (err) {
+      if (generation !== loadGeneration.current) return;
       const { message } = formatSupabaseError(err, 'Load alunos');
       setState((s) => ({
         ...s,
@@ -484,12 +490,6 @@ export default function AdminDashboard() {
     return filteredRows.slice(from, from + PAGE_SIZE);
   }, [filteredRows, state.page]);
 
-  const financialRows = useMemo(() => {
-    const term = normalizeText(state.searchTerm);
-    return state.rows.filter((row) => row.status === 'ATIVO' && (!term ||
-      [row.nome, row.whatsapp].map(normalizeText).join(' ').includes(term)));
-  }, [state.rows, state.searchTerm]);
-
   const tabCounts = useMemo(() => {
     return FILTER_TABS.reduce<Record<DashboardFilter, number>>((acc, tab) => {
       acc[tab.key] = state.rows.filter((row) => matchesFilter(row, tab.key)).length;
@@ -502,12 +502,7 @@ export default function AdminDashboard() {
     const ativos = state.rows.filter((row) => row.status === 'ATIVO');
     const faturamento = ativos.filter((row) => !row.permuta).reduce((sum, row) => sum + (Number(row.mensalidade) || 0), 0);
     const inativosPerdidos = state.rows.filter((row) => row.status === 'INATIVO' || row.status === 'PERDIDO').length;
-    const atrasados = ativos.filter((row) => getFinancialStatus(row) === 'ATRASADO').length;
-    const mesAtual = getCurrentMonthReference();
-    const recebido = state.faturas
-      .filter((fatura) => fatura.mes_referencia === mesAtual && fatura.status === 'PAID')
-      .reduce((sum, fatura) => sum + fatura.valor, 0);
-
+    const atrasados = ativos.filter((row) => getFinancialStatus(row, state.faturas) === 'ATRASADO').length;
     return [
       {
         label: 'Leads em aberto',
@@ -525,11 +520,6 @@ export default function AdminDashboard() {
         helper: 'Previsão pela mensalidade dos alunos ativos; não representa valor recebido.',
       },
       {
-        label: 'Recebido neste mês',
-        value: formatCurrencyBR(recebido),
-        helper: 'Somente baixas registradas na competência atual.',
-      },
-      {
         label: 'Atrasados / vencidos',
         value: atrasados.toLocaleString('pt-BR'),
         helper: 'Apenas alunos ativos com pagamento atrasado no mês atual.',
@@ -538,6 +528,7 @@ export default function AdminDashboard() {
   }, [state.rows, state.faturas]);
 
   const syncUpdatedRow = (updated: AlunosRow) => {
+    dataRevision.current += 1;
     setState((s) => ({
       ...s,
       rows: s.rows.map((row) => (row.id === updated.id ? updated : row)),
@@ -546,6 +537,7 @@ export default function AdminDashboard() {
   };
 
   const syncFaturaRow = (fatura: FaturasRow) => {
+    dataRevision.current += 1;
     setState((s) => {
       const exists = s.faturas.some((item) => item.id === fatura.id);
       return {
@@ -558,6 +550,7 @@ export default function AdminDashboard() {
   };
 
   const syncAgendamentoRow = (agendamento: AgendamentosRow) => {
+    dataRevision.current += 1;
     setState((s) => {
       const exists = s.agendamentos.some((item) => item.id === agendamento.id);
       const next = exists
@@ -572,6 +565,7 @@ export default function AdminDashboard() {
   };
 
   const syncHorarioRow = (horario: HorariosFixosRow) => {
+    dataRevision.current += 1;
     setState((s) => {
       const exists = s.horarios.some((item) => item.id === horario.id);
       return {
@@ -587,12 +581,15 @@ export default function AdminDashboard() {
     const sb = getSupabase();
     if (!sb) {
       setAgendaActionError('Supabase não está configurado neste ambiente.');
-      return;
+      throw new Error('Supabase não está configurado neste ambiente.');
     }
+    if (attendanceInFlight.current.has(ocorrencia.key)) throw new Error('Já existe um registro em andamento para esta aula.');
+    attendanceInFlight.current.add(ocorrencia.key);
     try {
       if (ocorrencia.agendamentoId) {
         const row = state.agendamentos.find((item) => item.id === ocorrencia.agendamentoId);
-        if (row) await updateAgendamentoStatus(row, status);
+        if (!row) throw new Error('A aula mudou. Atualize a agenda.');
+        await updateAgendamentoStatus(row, status);
         return;
       }
       const { data, error } = await sb
@@ -606,37 +603,57 @@ export default function AdminDashboard() {
       const { message } = formatSupabaseError(err, 'Registrar aula');
       setAgendaActionError(`Não foi possível registrar a aula: ${message}`);
       loadDashboardData({ silent: true });
+      throw err;
+    } finally {
+      attendanceInFlight.current.delete(ocorrencia.key);
     }
   };
 
-  const markAsPaid = useCallback(
-    async (alunoId: string) => {
-      setFinancialActionError(null);
-      setPaymentSavingId(alunoId);
-      try {
-        const sb = getSupabase();
-        if (!sb) throw new Error('Supabase indisponível.');
-        const aluno = state.rows.find((row) => row.id === alunoId);
-        if (!aluno || aluno.status !== 'ATIVO') throw new Error('Aluno ativo não encontrado.');
-        const result = await sb.rpc('record_current_month_payment' as never, { p_aluno_id: alunoId } as never) as unknown as {
-          data: { ok: boolean; aluno: AlunosRow; fatura: FaturasRow } | null;
-          error: unknown;
-        };
-        const { data, error } = result;
-        if (error) throw error;
-        if (!data?.ok || !data.aluno || !data.fatura) throw new Error('A baixa não retornou confirmação do banco.');
-        syncUpdatedRow(data.aluno);
-        syncFaturaRow(data.fatura);
-      } catch {
-        setFinancialActionError('Não foi possível confirmar a baixa no banco. Atualize o painel e tente novamente; nenhum sucesso foi informado.');
-      } finally {
-        setPaymentSavingId(null);
-      }
-    },
-    [state.rows]
-  );
+  const markAsPaid = async (alunoId: string) => {
+    setSelected(null);
+    setState((current) => ({ ...current, searchTerm: current.rows.find((row) => row.id === alunoId)?.nome ?? '', page: 1 }));
+    setFinanceFilter('receber');
+    setMainTab('FINANCEIRO');
+  };
+
+  const confirmPayment = async (date: string) => {
+    if (!paymentTarget || paymentInFlight.current) return;
+    paymentInFlight.current = true;
+    setPaymentError(null);
+    setPaymentSavingId(paymentTarget.aluno.id);
+    try {
+      const sb = getSupabase();
+      if (!sb) throw new Error('Supabase indisponível.');
+      const { data, error } = await sb.rpc('record_invoice_payment' as never, { p_fatura_id: paymentTarget.faturaId, p_data_pagamento: date } as never) as unknown as {
+        data: { ok: boolean; duplicate: boolean; aluno: AlunosRow; fatura: FaturasRow } | null; error: unknown;
+      };
+      if (error) throw error;
+      if (!data?.ok || !data.fatura || !data.aluno) throw new Error('O banco não confirmou o pagamento.');
+      syncUpdatedRow(data.aluno);
+      syncFaturaRow(data.fatura);
+      setPaymentTarget(null);
+      setPaymentNotice(data.duplicate ? 'O recebimento desta mensalidade já estava registrado.' : 'Recebimento confirmado.');
+    } catch (err) {
+      setPaymentError(formatSupabaseError(err, 'Registrar pagamento').message);
+      void loadDashboardData({ silent: true });
+    } finally {
+      paymentInFlight.current = false;
+      setPaymentSavingId(null);
+    }
+  };
+
+  const registrarContato = async (alunoId: string) => {
+    setAgendaActionError(null);
+    const sb = getSupabase();
+    if (!sb) throw new Error('Supabase indisponível.');
+    const { data, error } = await sb.from('alunos').update({ primeiro_contato_em: new Date().toISOString() } as never)
+      .eq('id', alunoId).eq('status', 'NOVO_LEAD').is('primeiro_contato_em', null).select().single();
+    if (error) throw error;
+    syncUpdatedRow(data as AlunosRow);
+  };
 
   const prependCreatedRow = (created: AlunosRow) => {
+    dataRevision.current += 1;
     setState((s) => ({
       ...s,
       page: 1,
@@ -666,10 +683,23 @@ export default function AdminDashboard() {
       .from('agendamentos')
       .update({ status } as never)
       .eq('id', agendamento.id)
+      .eq('updated_at', agendamento.updated_at)
       .select()
       .single();
     if (error) throw error;
     if (data) syncAgendamentoRow(data as AgendamentosRow);
+  };
+
+  const openSection = (tab: MainAdminTab) => {
+    setMainTab(tab);
+    setPaymentNotice(null);
+    setState((s) => ({ ...s, searchTerm: '', page: 1 }));
+  };
+
+  const requestPayment = (item: FinanceItem) => {
+    setPaymentError(null);
+    setPaymentNotice(null);
+    setPaymentTarget(item);
   };
 
   const handleLogout = async () => {
@@ -743,11 +773,14 @@ export default function AdminDashboard() {
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Button
               onClick={() => setIsCreateOpen(true)}
-              className="inline-flex items-center gap-2 bg-brand-blue text-white hover:bg-brand-blue-hover border border-brand-blue"
+              className="inline-flex min-h-11 items-center gap-2 bg-brand-blue text-white hover:bg-brand-blue-hover border border-brand-blue"
             >
               <Plus className="w-4 h-4" />
               Cadastrar Aluno
             </Button>
+            {mainTab === 'DIA' && <Button variant="outline" onClick={() => openAgendaCreate(today)} className="min-h-11 border-white/20">
+              <CalendarDays className="h-4 w-4" /> Adicionar aula
+            </Button>}
             <Button
               variant="outline"
               onClick={() => loadDashboardData()}
@@ -781,6 +814,7 @@ export default function AdminDashboard() {
         <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
         <nav aria-label="Áreas do painel" className="mb-5 flex flex-wrap content-start gap-2 lg:mb-0 lg:flex-col lg:sticky lg:top-8 lg:self-start lg:min-h-[calc(100vh-9rem)]">
           {([
+            { key: 'DIA', label: 'Visão geral' },
             { key: 'CRM', label: 'Alunos e leads' },
             { key: 'FINANCEIRO', label: 'Financeiro' },
             { key: 'AGENDA', label: 'Agenda' },
@@ -790,12 +824,10 @@ export default function AdminDashboard() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => {
-                  setMainTab(tab.key);
-                  setState((s) => ({ ...s, searchTerm: '', page: 1 }));
-                }}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => openSection(tab.key)}
                 className={cn(
-                  'inline-flex items-center gap-2 border px-4 py-2.5 text-[1.05rem] transition-colors',
+                  'inline-flex min-h-11 items-center gap-2 border px-3 py-2 text-sm font-medium transition-colors',
                   active
                     ? 'border-brand-blue bg-brand-blue text-white'
                     : 'border-white/20 bg-transparent text-brand-ink hover:border-brand-blue-text'
@@ -816,19 +848,19 @@ export default function AdminDashboard() {
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-5">
           <div>
-            <h1 className="title-display text-4xl sm:text-5xl text-brand-ink flex items-center gap-4">
-              {mainTab === 'CRM' ? 'Alunos e leads' : mainTab === 'FINANCEIRO' ? 'Financeiro' : 'Agenda'}
-              <Slashes className="text-3xl" />
+            <h1 className={mainTab === 'DIA' ? 'text-3xl font-bold tracking-tight text-brand-ink sm:text-4xl' : 'title-display flex items-center gap-4 text-4xl text-brand-ink sm:text-5xl'}>
+              {mainTab === 'DIA' ? 'Visão geral' : mainTab === 'CRM' ? 'Alunos e leads' : mainTab === 'FINANCEIRO' ? 'Financeiro' : 'Agenda'}
+              {mainTab !== 'DIA' && <Slashes className="text-3xl" />}
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {mainTab === 'CRM'
+              {mainTab === 'DIA' ? <>Olá, Thiago! <span className="capitalize">{new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(today + 'T12:00:00Z'))}</span></> : mainTab === 'CRM'
                 ? `Leads do site e alunos antigos centralizados em um só painel — ${total.toLocaleString('pt-BR')} registro(s) nesta visualização`
                 : mainTab === 'FINANCEIRO'
                   ? 'Acompanhe as mensalidades e registre os pagamentos dos alunos ativos.'
                   : 'Aulas e cobranças no mesmo lugar: horários fixos, presença e quem precisa pagar.'}
             </p>
           </div>
-          <div className={cn('w-full', mainTab === 'CRM' ? 'sm:max-w-md' : 'sm:max-w-lg')}>
+          {mainTab !== 'DIA' && <div className={cn('w-full', mainTab === 'CRM' ? 'sm:max-w-md' : 'sm:max-w-lg')}>
             <label htmlFor="q" className="block text-[11px] uppercase tracking-widest font-bold text-slate-400 mb-1.5">
               {mainTab === 'AGENDA' ? 'Buscar aluno na agenda' : 'Buscar aluno'}
             </label>
@@ -846,12 +878,12 @@ export default function AdminDashboard() {
                 )}
               />
             </div>
-          </div>
+          </div>}
         </div>
 
-        {!state.initialLoad && mainTab !== 'AGENDA' && (
+        {!state.initialLoad && mainTab === 'CRM' && (
           <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            {(mainTab === 'CRM' ? [metricCards[0], metricCards[1], metricCards[2], metricCards[4]] : metricCards.slice(2)).map((card) => (
+            {metricCards.map((card) => (
               <div
                 key={card.label}
                 className="relative overflow-hidden chamfer-sm border border-white/15 bg-brand-surface p-5"
@@ -865,12 +897,6 @@ export default function AdminDashboard() {
             ))}
           </div>
         )}
-        {financialActionError && mainTab !== 'AGENDA' && (
-          <p role="alert" className="mb-5 rounded-sm border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-            {financialActionError}
-          </p>
-        )}
-
         {!supabaseOk && (
           <div className="rounded-sm border border-amber-500/30 bg-amber-500/10 p-5 flex gap-4 items-start mb-6">
             <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
@@ -897,10 +923,11 @@ export default function AdminDashboard() {
             <Button
               variant="outline"
               onClick={() => loadDashboardData()}
+              disabled={state.loading}
               className="self-end sm:self-start border-red-400/50 hover:border-red-400 hover:bg-red-500/10 text-red-200 hover:text-red-100 transition-all duration-300 inline-flex items-center gap-2"
             >
               <RefreshCcw className="w-4 h-4" />
-              Tentar novamente
+              {state.loading ? 'Tentando novamente…' : 'Tentar novamente'}
             </Button>
           </div>
         )}
@@ -991,7 +1018,7 @@ export default function AdminDashboard() {
             <div className="overflow-hidden rounded-sm border border-white/10 bg-brand-surface">
               {currentRows.map((aluno) => {
                 const quickAction = getQuickActionType(aluno);
-                const finStatus = getFinancialStatus(aluno);
+                const finStatus = getFinancialStatus(aluno, state.faturas);
                 return (
                   <div key={aluno.id} className="relative grid gap-3 border-b border-white/10 px-5 py-4 before:absolute before:left-0 before:top-4 before:bottom-4 before:w-[3px] before:bg-brand-blue last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-5">
                     <div className="min-w-0">
@@ -1059,34 +1086,21 @@ export default function AdminDashboard() {
           </>
         )}
 
-        {!state.initialLoad && mainTab === 'FINANCEIRO' && (
-          <section aria-labelledby="financeiro-heading">
-            <div className="mb-3">
-              <h2 id="financeiro-heading" className="title-display text-3xl text-brand-ink">Mensalidades dos alunos ativos</h2>
-              <p className="text-sm text-muted-foreground">Consulte a situação do mês e registre pagamentos confirmados.</p>
-            </div>
-            {financialRows.length === 0 ? (
-              <p className="rounded-sm border border-white/10 bg-brand-surface p-6 text-sm text-slate-300">Nenhum aluno ativo encontrado.</p>
-            ) : (
-              <div className="overflow-hidden rounded-sm border border-white/10 bg-brand-surface">
-                {financialRows.map((aluno) => {
-                  const finStatus = getFinancialStatus(aluno);
-                  return (
-                    <div key={aluno.id} className="grid gap-3 border-b border-white/10 px-4 py-4 last:border-b-0 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-5">
-                      <div className="min-w-0"><p className="break-words font-semibold text-foreground">{aluno.nome}</p><p className="mt-1 text-xs text-slate-400">{aluno.whatsapp}</p></div>
-                      <div className="text-sm text-slate-200"><p className="font-medium">{aluno.permuta ? 'Sem cobrança' : formatCurrencyBR(aluno.mensalidade)}</p><p className="mt-1 text-xs text-slate-400">{aluno.permuta ? 'Permuta de serviços' : aluno.dia_vencimento ? `Vence dia ${aluno.dia_vencimento}` : 'Vencimento não informado'}</p></div>
-                      <div><Badge className={cn('border rounded-full text-[11px] font-bold uppercase tracking-wider', FIN_STATUS_CLASS[finStatus])}>{FIN_STATUS_LABEL[finStatus]}</Badge></div>
-                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                        {!aluno.permuta && <><Button size="sm" variant="outline" onClick={() => markAsPaid(aluno.id)} disabled={finStatus === 'PAGO' || finStatus === 'NAO_CONFIGURADO' || paymentSavingId === aluno.id} className="border-white/20 hover:border-emerald-400 hover:text-emerald-300"><CreditCard className="mr-1.5 h-4 w-4" />{finStatus === 'PAGO' ? 'Pago' : paymentSavingId === aluno.id ? 'Salvando…' : 'Marcar pago'}</Button>
-                        <a href={buildPrefilledWhatsAppLink(aluno, 'charge')} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-lime-400/25 bg-lime-400/10 px-3 text-xs font-semibold text-lime-300 hover:border-lime-400/60"><MessageCircle className="h-4 w-4" />Cobrar</a></>}
-                        <Button size="sm" variant="ghost" onClick={() => setSelected(aluno)} className="text-slate-300 hover:text-lime-400">Ver ficha</Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+        {paymentNotice && <p role="status" className="mb-4 rounded-sm border border-emerald-400/35 bg-emerald-950/30 p-3 text-sm text-emerald-200">{paymentNotice}</p>}
+        {!state.initialLoad && !state.error && mainTab === 'DIA' && (
+          <VisaoGeral alunos={state.rows} agendamentos={state.agendamentos} horarios={state.horarios}
+            today={today} horariosIndisponiveis={state.horariosIndisponiveis} faturas={state.faturas}
+            actionError={agendaActionError} onMarcar={marcarOcorrencia} onRegistrarContato={registrarContato}
+            welcomeLink={(aluno) => buildPrefilledWhatsAppLink(aluno, 'welcome')} origemLabel={getOrigemLabel}
+            onRequestPayment={requestPayment} paymentSaving={!!paymentSavingId} onOpenStudent={setSelected}
+            onAbrirAgenda={() => openSection('AGENDA')}
+            onAbrirLeads={() => { setFilterTab('LEADS'); openSection('CRM'); }}
+            onAbrirFinanceiro={() => { setFinanceFilter('receber'); openSection('FINANCEIRO'); }} />
+        )}
+        {!state.initialLoad && !state.error && mainTab === 'FINANCEIRO' && (
+          <Financeiro alunos={state.rows} faturas={state.faturas} searchTerm={state.searchTerm}
+            filter={financeFilter} setFilter={setFinanceFilter} onRequestPayment={requestPayment}
+            onOpenStudent={setSelected} />
         )}
 
         {!state.initialLoad && mainTab === 'AGENDA' && (
@@ -1099,7 +1113,7 @@ export default function AdminDashboard() {
             searchTerm={state.searchTerm}
             today={getNowSaoPaulo().isoDate}
             paymentSavingId={paymentSavingId}
-            actionError={agendaActionError ?? financialActionError}
+            actionError={agendaActionError}
             onMarcar={marcarOcorrencia}
             onAbrirAula={(id) => {
               const row = state.agendamentos.find((item) => item.id === id);
@@ -1121,6 +1135,15 @@ export default function AdminDashboard() {
         </div>
         </div>
       </div>
+
+      <Dialog open={paymentTarget !== null} onOpenChange={(open) => { if (!open && !paymentSavingId) setPaymentTarget(null); }}>
+        <DialogContent showCloseButton={false} className="sm:max-w-lg border border-white/10 bg-brand-surface">
+          <DialogTitle>Registrar recebimento</DialogTitle>
+          <DialogDescription>Confira a mensalidade e a data em que o pagamento foi recebido.</DialogDescription>
+          {paymentTarget && <PaymentConfirmation key={paymentTarget.id} item={paymentTarget} busy={!!paymentSavingId}
+            error={paymentError} onClose={() => setPaymentTarget(null)} onConfirm={confirmPayment} />}
+        </DialogContent>
+      </Dialog>
 
       <AnimatePresence>
         <Dialog open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
@@ -1145,7 +1168,7 @@ export default function AdminDashboard() {
                   setSelected(null);
                   setOpenConversionForId(null);
                 }}
-                onUpdated={syncUpdatedRow}
+                onUpdated={(row) => { syncUpdatedRow(row); void loadDashboardData({ silent: true }); }}
               />
             )}
           </DialogContent>
@@ -1166,6 +1189,7 @@ export default function AdminDashboard() {
               onCreated={(row) => {
                 prependCreatedRow(row);
                 setIsCreateOpen(false);
+                void loadDashboardData({ silent: true });
               }}
             />
           </DialogContent>
@@ -1611,7 +1635,7 @@ function DetailModal({
   const quickAction = getQuickActionType(aluno);
   const canConvert = canConvertAluno(aluno.status);
   const showBillingFields = conversionMode || aluno.status === 'ATIVO' || aluno.status === 'INATIVO';
-  const finStatus = getFinancialStatus(aluno);
+  const finStatus = getFinancialStatus(aluno, faturas);
   const faturasDoAluno = useMemo(
     () =>
       faturas

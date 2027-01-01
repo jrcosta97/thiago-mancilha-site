@@ -34,6 +34,7 @@ export interface AlunosRow {
   permuta: boolean;
   dia_vencimento: number | null;
   ultimo_pagamento_data: string | null;
+  primeiro_contato_em?: string | null;
 }
 
 export interface AgendamentosRow {
@@ -122,6 +123,14 @@ export interface Database {
       };
       record_current_month_payment: {
         Args: { p_aluno_id: string };
+        Returns: { ok: true; duplicate: boolean; aluno: AlunosRow; fatura: FaturasRow };
+      };
+      sync_monthly_invoices: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      record_invoice_payment: {
+        Args: { p_fatura_id: string; p_data_pagamento: string };
         Returns: { ok: true; duplicate: boolean; aluno: AlunosRow; fatura: FaturasRow };
       };
     };
