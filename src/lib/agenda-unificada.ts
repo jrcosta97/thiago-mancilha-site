@@ -204,9 +204,8 @@ export function buildCobrancas(params: {
     if (!(valor > 0) || !a.dia_vencimento) continue;
 
     const vencimento = getEffectiveDueDate(year, month, a.dia_vencimento);
-    const pagoPorFatura = faturas.some((f) => f.aluno_id === a.id && f.mes_referencia === ref && f.status === 'PAID');
-    const pagoPorData = !!a.ultimo_pagamento_data && a.ultimo_pagamento_data.slice(0, 7) === monthPrefix;
-    const pago = pagoPorFatura || pagoPorData;
+    const fatura = faturas.find((f) => f.aluno_id === a.id && f.mes_referencia === ref);
+    const pago = fatura ? fatura.status === 'PAID' : !!a.ultimo_pagamento_data && a.ultimo_pagamento_data.slice(0, 7) === monthPrefix;
 
     let status: CobrancaStatus;
     if (pago) status = 'PAGO';
