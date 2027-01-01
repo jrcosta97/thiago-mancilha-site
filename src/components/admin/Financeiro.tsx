@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { Clock3, CalendarDays, Wallet } from 'lucide-react';
+import MetricGrid from './MetricGrid';
 import type { AlunosRow, FaturasRow } from '@/lib/supabase';
 import { buildFinanceLedger, validPaymentDate, type FinanceFilter, type FinanceItem } from '@/lib/finance-ledger';
 import { formatAgendaDateTime } from '@/lib/agenda-dates';
@@ -20,9 +22,13 @@ export function Financeiro({ alunos, faturas, searchTerm, filter, setFilter, onR
   const labels = { receber: 'A receber', entradas: 'Entradas', atrasos: 'Todos os atrasos' } as const;
   return <section className="space-y-4" aria-label="Financeiro">
     <label className="block text-sm text-brand-muted">Mês de consulta <input aria-label="Mês de consulta" type="month" value={month} onChange={e => setMonth(e.target.value)} className={`${control} ml-2`} /></label>
-    <div className="grid gap-3 sm:grid-cols-3">{[['Entrou no mês', ledger.recebido], ['Previsto no mês', ledger.previsto], ['Em aberto no mês', ledger.emAberto]].map(([label, value]) => <div key={label} className="border border-white/15 bg-brand-surface p-4"><p className="text-sm text-brand-muted">{label}</p><p className="title-display mt-2 text-3xl">{money(Number(value))}</p></div>)}</div>
-    <div className="flex flex-wrap gap-2">{(Object.keys(labels) as FinanceFilter[]).map(key => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`${control} ${filter === key ? 'border-brand-blue bg-brand-blue text-white' : ''}`}>{labels[key]}</button>)}</div>
-    <div className="border border-white/15 bg-brand-surface p-4"><h2 className="title-display text-2xl">{labels[filter]}</h2>
+    <MetricGrid cards={[
+      { label: 'Entrou no mês', value: money(ledger.recebido), icon: Wallet, tone: 'green' },
+      { label: 'Previsto no mês', value: money(ledger.previsto), icon: CalendarDays },
+      { label: 'Em aberto no mês', value: money(ledger.emAberto), icon: Clock3, tone: 'amber' },
+    ]} />
+    <div className="flex flex-wrap gap-2">{(Object.keys(labels) as FinanceFilter[]).map(key => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`${control} ${filter === key ? '!border-brand-blue !bg-brand-blue text-white' : ''}`}>{labels[key]}</button>)}</div>
+    <div key={filter + month} className="admin-enter admin-list rounded border border-white/10 bg-brand-surface p-4 sm:p-5"><h2 className="title-display mb-3 text-2xl">{labels[filter]}</h2>
       {rows.length === 0 ? <p className="mt-4 text-sm text-brand-muted">Nenhum lançamento encontrado.</p> : <ul>{rows.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 py-4"><div><p className="font-semibold">{item.aluno.nome} · {money(item.valor)}</p><p className="mt-1 text-sm text-brand-muted">Referência {item.competencia || 'não informada'} · vencimento {dateBR(item.vencimento)}{item.pagamento && ` · recebido em ${dateBR(item.pagamento)}`}</p></div><div className="flex flex-wrap gap-2"><button type="button" className={control} onClick={() => onOpenStudent(item.aluno)}>Ver ficha</button>{filter !== 'entradas' && <a className={`${control} inline-flex items-center`} target="_blank" rel="noopener noreferrer" href={`${buildWhatsAppLink(item.aluno.whatsapp)}?text=${encodeURIComponent(`Olá, ${item.aluno.nome.split(' ')[0]}! Passando para lembrar da mensalidade de ${item.competencia}, no valor de ${money(item.valor)}, com vencimento em ${dateBR(item.vencimento)}.\n\nChave PIX: ${PIX_KEY}`)}`}>Cobrar</a>}{filter !== 'entradas' && <button type="button" className={`${control} border-brand-blue bg-brand-blue text-white`} onClick={() => onRequestPayment(item)}>Dar baixa</button>}</div></li>)}</ul>}
     </div>
   </section>;

@@ -212,14 +212,14 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
       {/* Barra de controles */}
       <div className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-brand-surface px-3 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Visualização" className="flex gap-1">
+          <div role="group" aria-label="Visualização" className="flex flex-wrap gap-1">
             {([['MES', 'Mês'], ['SEMANA', 'Semana'], ['DIA', 'Dia'], ['LISTA', 'Lista']] as const).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={view === key}
                 onClick={() => setView(key)}
-                className={cn('min-h-10 px-4 border text-[1rem]', view === key ? 'border-brand-blue bg-brand-blue text-white' : 'border-white/20 text-brand-ink hover:border-brand-blue-text')}
+                className={cn('min-h-10 px-2 sm:px-4 border text-[1rem]', view === key ? 'border-brand-blue bg-brand-blue text-white' : 'border-white/20 text-brand-ink hover:border-brand-blue-text')}
               >
                 {label}
               </button>
@@ -252,7 +252,7 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
 
       <div className="flex flex-wrap items-start gap-5">
         {/* Calendário */}
-        <section aria-label="Calendário" className="min-w-0 flex-[999_1_560px]">
+        <section key={view + periodLabel} aria-label="Calendário" className="admin-enter min-w-0 flex-[999_1_560px]">
           <h2 className="title-display mb-3 text-[1.7rem] text-brand-ink">{periodLabel}</h2>
 
           {view === 'MES' && (
@@ -418,10 +418,10 @@ export default function AgendaUnificada(props: AgendaUnificadaProps) {
         </section>
 
         {/* Painel lateral */}
-        <aside aria-label="Resumo" className="flex flex-[1_1_300px] flex-col gap-4">
-          <div className="chamfer-sm border border-white/12 bg-brand-surface p-4">
+        <aside aria-label="Resumo" className="min-w-0 flex flex-[1_1_300px] flex-col gap-4">
+          <div key={sel} className="admin-enter chamfer-sm border border-white/10 bg-brand-surface p-4">
             <p className="text-xs uppercase text-brand-subtle">{sel === today ? 'Hoje' : DOW_LONG[dayOfWeekIso(sel)]}</p>
-            <p className="title-display mb-3 text-3xl">{ddmm(sel)}</p>
+            <p className="title-display mb-3 text-[2.75rem]">{ddmm(sel)}</p>
             <p className="mb-2 text-sm uppercase text-brand-blue-text">Aulas ({aulasDoSel.length})</p>
             <ul className="space-y-1.5">
               {aulasDoSel.map((o) => {
